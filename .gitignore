@@ -8,4 +8,7 @@ mlflow.db
 node_modules/
 resultado-eval.json
 .promptfoo/
+cloudflare/src/bundle.js
+cloudflare/.wrangler/
+cloudflare/test/esperado.json
 .env

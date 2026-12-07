@@ -1,0 +1,78 @@
+// Worker do agente de atendimento da Quantum Commerce (Cloudflare Workers + Workers AI).
+//   GET  /        → saúde: ambiente, versão do prompt, modelo
+//   POST /chamado → {"texto": "..."} → {categoria, documento, resposta, ...}
+// Configuração por ambiente (vars no wrangler.toml, que vêm do gitops/): MODELO, PROMPT_VERSAO, AMBIENTE.
+
+import bundle from "./bundle.js";
+import { criarAgente } from "./agente.js";
+
+const agente = criarAgente(bundle);
+const LIMITE_TEXTO = 2000;
+
+const CORS = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-methods": "GET, POST, OPTIONS",
+  "access-control-allow-headers": "content-type",
+};
+
+function json(corpo, status = 200) {
+  return new Response(JSON.stringify(corpo), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8", ...CORS },
+  });
+}
+
+// Workers AI devolve {response} nos modelos clássicos e o formato OpenAI nos mais novos.
+function textoDaResposta(saida) {
+  return saida?.response ?? saida?.choices?.[0]?.message?.content ?? "";
+}
+
+export default {
+  async fetch(request, env) {
+    const { pathname } = new URL(request.url);
+    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+
+    if (request.method === "GET" && pathname === "/") {
+      return json({
+        status: "ok",
+        ambiente: env.AMBIENTE,
+        prompt_versao: env.PROMPT_VERSAO,
+        modelo: `workers-ai:${env.MODELO}`,
+      });
+    }
+
+    if (request.method === "POST" && pathname === "/chamado") {
+      let corpo;
+      try {
+        corpo = await request.json();
+      } catch {
+        return json({ erro: "corpo inválido: envie JSON {\"texto\": \"...\"}" }, 400);
+      }
+      const texto = typeof corpo?.texto === "string" ? corpo.texto.trim() : "";
+      if (!texto) return json({ erro: "campo 'texto' é obrigatório" }, 400);
+      if (texto.length > LIMITE_TEXTO) return json({ erro: `texto acima de ${LIMITE_TEXTO} caracteres` }, 413);
+
+      const llm = async (prompt, maxTokens) =>
+        textoDaResposta(
+          await env.AI.run(env.MODELO, {
+            messages: [{ role: "user", content: prompt }],
+            max_tokens: maxTokens,
+            temperature: 0,
+            seed: 42, // mesmo papel do LLM_SEED no llm.py: reduz ruído entre execuções
+          }),
+        );
+
+      try {
+        const resultado = await agente.atender(texto, llm, {
+          promptVersao: env.PROMPT_VERSAO,
+          modelo: `workers-ai:${env.MODELO}`,
+        });
+        return json(resultado);
+      } catch (erro) {
+        return json({ erro: "falha ao consultar o modelo", detalhe: String(erro?.message ?? erro) }, 502);
+      }
+    }
+
+    return json({ erro: "rota não encontrada" }, 404);
+  },
+};
