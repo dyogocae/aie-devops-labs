@@ -2,6 +2,9 @@
 # modelo, código) chega à produção sem passar pelo golden dataset.
 #
 # Provedor do LLM (Settings → Secrets and variables → Actions → Variables):
+#   secret CF_AI_TOKEN       → Cloudflare Workers AI, o MESMO modelo da produção (MODELO de
+#                              cloudflare/wrangler.toml, env production). Exige também o secret
+#                              CLOUDFLARE_ACCOUNT_ID. Em PR de fork os secrets vêm vazios e cai no Ollama.
 #   sem nada configurado     → Ollama no próprio runner (100% gratuito, ~5–10 min)
 #   LLM_PROVEDOR=bedrock     → AWS Academy (secrets AWS_* da sessão do Learner Lab)
 #   LLM_BASE_URL + secret LLM_API_KEY → Microsoft Foundry / Azure OpenAI ou outra API compatível
@@ -12,7 +15,7 @@ name: "Aula 6 · Agent gate"
 
 on:
   pull_request:
-    paths: ["agente/**", ".github/workflows/agent-gate.yml"]
+    paths: ["agente/**", "cloudflare/**", ".github/workflows/agent-gate.yml"]
     types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
     inputs:
@@ -35,7 +38,7 @@ jobs:
       - uses: actions/setup-python@v7
         with: { python-version: "3.12", cache: pip }
       - run: pip install -r requirements.txt
-      - run: ruff check agente && ruff format --check agente
+      - run: ruff check agente cloudflare && ruff format --check agente cloudflare
       - run: pytest agente/tests -v
 
   agent-gate:
@@ -50,6 +53,8 @@ jobs:
       LLM_API_KEY: ${{ secrets.LLM_API_KEY || 'ollama' }}
       OLLAMA_MODELO: ${{ vars.LLM_MODELO || 'qwen2.5:3b' }}
       PROMPTFOO_DISABLE_TELEMETRY: "1"
+      CF_AI_TOKEN: ${{ secrets.CF_AI_TOKEN }}
+      CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -58,15 +63,25 @@ jobs:
         with: { node-version: "22" }
       - run: pip install -r requirements.txt
 
+      # --- Workers AI: gate e produção usam o mesmo modelo ---
+      - name: Provedor do gate — Workers AI
+        if: ${{ !vars.LLM_BASE_URL && env.CF_AI_TOKEN != '' }}
+        run: |
+          MODELO="${LLM_MODELO:-$(python -c "import tomllib; print(tomllib.load(open('cloudflare/wrangler.toml','rb'))['env']['production']['vars']['MODELO'])")}"
+          echo "LLM_BASE_URL=https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT_ID}/ai/v1" >> "$GITHUB_ENV"
+          echo "LLM_MODELO=${MODELO}" >> "$GITHUB_ENV"
+          echo "LLM_API_KEY=${CF_AI_TOKEN}" >> "$GITHUB_ENV"
+          echo "Gate com Workers AI: ${MODELO}"
+
       # --- Ollama: só quando nenhum provedor externo foi configurado ---
       - name: Cache dos modelos do Ollama
-        if: ${{ !vars.LLM_BASE_URL && env.LLM_PROVEDOR == 'openai' }}
+        if: ${{ !vars.LLM_BASE_URL && env.LLM_PROVEDOR == 'openai' && env.CF_AI_TOKEN == '' }}
         uses: actions/cache@v6
         with:
           path: ~/.ollama/models
           key: ollama-${{ env.OLLAMA_MODELO }}
       - name: Subir o Ollama no runner
-        if: ${{ !vars.LLM_BASE_URL && env.LLM_PROVEDOR == 'openai' }}
+        if: ${{ !vars.LLM_BASE_URL && env.LLM_PROVEDOR == 'openai' && env.CF_AI_TOKEN == '' }}
         run: |
           curl -fsSL https://ollama.com/install.sh | sh
           (OLLAMA_MODELS=~/.ollama/models ollama serve > ollama.log 2>&1 &)
