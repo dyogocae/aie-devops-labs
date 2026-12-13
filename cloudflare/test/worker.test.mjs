@@ -35,6 +35,18 @@ assert.equal((await chamar("POST", "/chamado", JSON.stringify({ texto: "x".repea
 assert.equal((await chamar("GET", "/nada")).status, 404);
 assert.equal((await chamar("OPTIONS", "/chamado")).status, 204);
 
+// formatos reais do Workers AI: `response` já parseado (objeto) e formato OpenAI (choices)
+const roteia = (saidaRoteador) => async (_modelo, entrada) =>
+  entrada.messages[0].content.includes("Responda APENAS com JSON") ? saidaRoteador : { response: "ok" };
+for (const saida of [
+  { response: { categoria: "entrega" } },
+  { choices: [{ message: { content: '{"categoria": "entrega"}' } }] },
+]) {
+  env.AI.run = roteia(saida);
+  r = await chamar("POST", "/chamado", JSON.stringify({ texto: "Meu pedido está atrasado" }));
+  assert.equal((await r.json()).categoria, "entrega", JSON.stringify(saida));
+}
+
 env.AI.run = async () => { throw new Error("capacidade esgotada"); };
 r = await chamar("POST", "/chamado", JSON.stringify({ texto: "oi" }));
 assert.equal(r.status, 502);

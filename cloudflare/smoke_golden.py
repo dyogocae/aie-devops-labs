@@ -46,10 +46,11 @@ def chamar(url: str, texto: str, tentativas: int = 4) -> dict | None:
     return None
 
 
-def medir(url: str, golden: Path) -> tuple[dict, int]:
+def medir(url: str, golden: Path) -> tuple[dict, int, list[str]]:
     acertos = defaultdict(lambda: defaultdict(int))
     total = defaultdict(int)
     falhas = 0
+    exemplos: list[str] = []  # primeiros erros, para diagnóstico no resumo
     with open(golden, encoding="utf-8", newline="") as arquivo:
         for linha in csv.DictReader(arquivo):
             categoria = linha["categoria"]
@@ -60,11 +61,15 @@ def medir(url: str, golden: Path) -> tuple[dict, int]:
                 continue
             acertos[categoria]["roteamento"] += saida.get("categoria") == categoria
             acertos[categoria]["recuperacao"] += saida.get("documento") == linha["documento"]
+            if saida.get("categoria") != categoria and len(exemplos) < 3:
+                exemplos.append(
+                    f"esperado `{categoria}`, obtido `{saida.get('categoria')}` — {linha['chamado'][:70]}"
+                )
     taxas = {c: {k: round(acertos[c][k] / total[c], 3) for k in CAMADAS} for c in sorted(total)}
-    return taxas, falhas
+    return taxas, falhas, exemplos
 
 
-def resumo(url: str, taxas: dict, falhas: int, motivos: list[str], override: str) -> str:
+def resumo(url: str, taxas: dict, falhas: int, motivos: list[str], override: str, exemplos: list[str]) -> str:
     linhas = [f"## Smoke do golden — {url}", "", "| Categoria | Roteamento | Recuperação |", "|---|---|---|"]
     linhas += [f"| {c} | {t['roteamento']:.0%} | {t['recuperacao']:.0%} |" for c, t in taxas.items()]
     linhas.append("")
@@ -77,6 +82,8 @@ def resumo(url: str, taxas: dict, falhas: int, motivos: list[str], override: str
     else:
         linhas.append("**❌ Reprovado — produção não será atualizada**")
     linhas += [f"- {m}" for m in motivos]
+    if exemplos:
+        linhas += ["", "Primeiros erros de roteamento (diagnóstico):"] + [f"- {e}" for e in exemplos]
     return "\n".join(linhas) + "\n"
 
 
@@ -91,10 +98,10 @@ def main() -> None:
     caminho_baseline = RAIZ / "agente" / "baseline.json"
     baseline = json.loads(caminho_baseline.read_text(encoding="utf-8")) if caminho_baseline.exists() else {}
 
-    taxas, falhas = medir(url, Path(args.golden))
+    taxas, falhas, exemplos = medir(url, Path(args.golden))
     motivos = avaliar(taxas, baseline, limites)
     override = os.environ.get("OVERRIDE_AGENT_GATE", "").strip()
-    texto = resumo(url, taxas, falhas, motivos, override)
+    texto = resumo(url, taxas, falhas, motivos, override, exemplos)
     print(texto)
     if destino := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(destino, "a", encoding="utf-8") as arquivo:

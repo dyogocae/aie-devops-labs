@@ -23,8 +23,11 @@ function json(corpo, status = 200) {
 }
 
 // Workers AI devolve {response} nos modelos clássicos e o formato OpenAI nos mais novos.
+// Quando a saída do modelo é um JSON válido, `response` pode vir JÁ PARSEADO (objeto, não texto):
+// o roteador responde {"categoria": "..."}, então normalizamos tudo para string antes de seguir.
 function textoDaResposta(saida) {
-  return saida?.response ?? saida?.choices?.[0]?.message?.content ?? "";
+  const bruto = saida?.response ?? saida?.choices?.[0]?.message?.content ?? "";
+  return typeof bruto === "string" ? bruto : JSON.stringify(bruto);
 }
 
 export default {
