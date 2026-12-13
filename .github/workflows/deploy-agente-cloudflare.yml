@@ -1,0 +1,109 @@
+# Deploy do agente na Cloudflare Workers: gate → staging → smoke do golden → produção.
+#
+# Secrets do repositório: CLOUDFLARE_API_TOKEN (editar Workers), CLOUDFLARE_ACCOUNT_ID, CF_AI_TOKEN (gate).
+# Variável opcional WORKERS_SUBDOMAIN (padrão: dyogocae) — só usada se a action não devolver a URL.
+# Para aprovação manual antes de produção: Settings → Environments → production → Required reviewers.
+name: "Deploy do agente · Cloudflare Workers"
+
+on:
+  push:
+    branches: [main]
+    paths: ["agente/**", "cloudflare/**", ".github/workflows/deploy-agente-cloudflare.yml"]
+  workflow_dispatch:
+
+concurrency: agente-cloudflare
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    uses: ./.github/workflows/agent-gate.yml
+    secrets: inherit
+
+  staging:
+    name: "Staging + smoke do golden"
+    needs: gate
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: ${{ steps.url.outputs.url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v7
+        with: { node-version: "22" }
+      - run: pip install pyyaml==6.0.2
+
+      - name: Bundle (mesmos prompts e políticas que o gate aprovou) e paridade com o Python
+        run: |
+          python cloudflare/build_bundle.py
+          python cloudflare/test/gerar_esperado.py cloudflare/test/esperado.json
+          node cloudflare/test/paridade.mjs cloudflare/test/esperado.json
+          node cloudflare/test/worker.test.mjs
+
+      - name: Deploy em staging
+        id: deploy
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: cloudflare
+          command: deploy --env staging
+
+      - name: URL de staging
+        id: url
+        run: |
+          URL="${{ steps.deploy.outputs.deployment-url }}"
+          URL="${URL:-https://agente-quantum-stg.${{ vars.WORKERS_SUBDOMAIN || 'dyogocae' }}.workers.dev}"
+          echo "url=${URL}" >> "$GITHUB_OUTPUT"
+
+      - name: Smoke do golden contra staging
+        env:
+          OVERRIDE_AGENT_GATE: ""
+        run: python cloudflare/smoke_golden.py "${{ steps.url.outputs.url }}"
+
+  producao:
+    name: "Produção"
+    needs: staging
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ steps.url.outputs.url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.12" }
+
+      - name: Bundle do mesmo commit
+        run: python cloudflare/build_bundle.py
+
+      - name: Deploy em produção
+        id: deploy
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: cloudflare
+          command: deploy --env production
+
+      - name: URL de produção
+        id: url
+        run: |
+          URL="${{ steps.deploy.outputs.deployment-url }}"
+          URL="${URL:-https://agente-quantum-prod.${{ vars.WORKERS_SUBDOMAIN || 'dyogocae' }}.workers.dev}"
+          echo "url=${URL}" >> "$GITHUB_OUTPUT"
+
+      - name: Verificação pós-deploy
+        run: |
+          URL="${{ steps.url.outputs.url }}"
+          curl -fsS --retry 5 --retry-delay 3 -A "quantum-deploy/1.0" "${URL}/" | tee saude.json
+          curl -fsS -A "quantum-deploy/1.0" -X POST "${URL}/chamado" -H 'content-type: application/json' \
+            -d '{"texto":"Meu pedido está atrasado há 6 dias úteis"}' | tee chamado.json
+          python -c "import json; d=json.load(open('chamado.json')); assert d['categoria']=='entrega', d"
+          {
+            echo "## Produção no ar"
+            echo "- URL: ${URL}"
+            echo "- Commit: \`${GITHUB_SHA::7}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
