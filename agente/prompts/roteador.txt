@@ -5,9 +5,11 @@ Classifique o chamado do cliente em exatamente UMA destas categorias:
 - divergente_defeito: produto diferente do anúncio ou com defeito de funcionamento
 - fraude_vendedor: golpe do VENDEDOR — pagamento fora da plataforma, caixa vazia, rastreio falso,
   anúncio que some, dúvida se o dinheiro pago está protegido
-- falsificado: o produto CHEGOU mas parece pirata, réplica ou imitação — inclui denúncia, perícia
-  e reembolso de produto falso
-- artigo_proibido: anúncio ou compra de item que não pode ser vendido
+- falsificado: o produto CHEGOU e o cliente suspeita que é cópia, réplica ou imitação de uma marca —
+  inclui denúncia, perícia e reembolso desse produto falso
+- artigo_proibido: anúncio, venda ou compra de item que a lei ou a plataforma proíbem, ou que exige
+  registro ou autorização para ser vendido (saúde, armas, animais) — inclui denunciar anúncio
+  ilegal ou irregular, mesmo sem ter comprado
 - devolucao_ressarcimento: arrependimento, devolver sem defeito, prazo de reembolso
 
 Responda APENAS com JSON, sem texto antes ou depois: {"categoria": "<categoria>"}
