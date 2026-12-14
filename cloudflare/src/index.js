@@ -1,10 +1,12 @@
 // Worker do agente de atendimento da Quantum Commerce (Cloudflare Workers + Workers AI).
 //   GET  /        → saúde: ambiente, versão do prompt, modelo
+//   GET  /ui      → front para consumir o agente (página única, sem dependências)
 //   POST /chamado → {"texto": "..."} → {categoria, documento, resposta, ...}
 // Configuração por ambiente (vars no wrangler.toml, que vêm do gitops/): MODELO, PROMPT_VERSAO, AMBIENTE.
 
 import bundle from "./bundle.js";
 import { criarAgente } from "./agente.js";
+import { PAGINA } from "./ui.js";
 
 const agente = criarAgente(bundle);
 const LIMITE_TEXTO = 2000;
@@ -34,6 +36,17 @@ export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+
+    if (request.method === "GET" && pathname === "/ui") {
+      const nonce = btoa(crypto.randomUUID());
+      return new Response(PAGINA.replaceAll("__NONCE__", nonce), {
+        headers: {
+          "content-type": "text/html; charset=utf-8",
+          "content-security-policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+          "x-content-type-options": "nosniff",
+        },
+      });
+    }
 
     if (request.method === "GET" && pathname === "/") {
       return json({
