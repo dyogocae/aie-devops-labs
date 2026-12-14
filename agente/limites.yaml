@@ -1,19 +1,33 @@
 # Critérios do agent gate — mudar este arquivo também passa por PR e revisão.
 #
-# Com 6 casos por categoria, cada caso vale ~17 p.p. Estes limites foram calibrados contra o RUÍDO
-# MEDIDO do modelo gratuito do laboratório (qwen2.5:3b via Ollama): o mesmo código, no mesmo tipo de
-# runner do GitHub, deu 86% e depois 81% de média na camada de resposta, com categorias oscilando
-# até 2 casos entre execuções. Piso de 3 de 6 e tolerância de 2 casos evitam reprovar um PR que não
-# mudou nada; uma degradação real (ex.: perder uma categoria inteira) derruba 3 ou mais casos e é
-# pega. O provedor "simulado" (palavras-chave) continua reprovando.
+# CALIBRAÇÃO (modelo da produção: Workers AI @cf/meta/llama-3.1-8b-instruct-fp8-fast, temperature 0, seed fixo)
+# Golden de 36 chamados = 6 por categoria, então cada caso vale ~17 p.p. e as taxas só podem ser 67%, 83% ou 100%.
+# Em 4 execuções do gate com o modelo de produção (2 com o prompt antigo, 2 com o atual), roteamento e
+# recuperação não variaram em nenhuma categoria, e a camada de resposta variou no máximo 1 caso
+# (falsificado: 100% ↔ 83%). Amostra pequena, mas é a evidência disponível:
 #
-# Dataset pequeno = gate frouxo. Ao trocar pelos 200 chamados e pelo LLM do seu grupo, recalibre:
-# o piso vem da baseline de produção, e com mais casos por categoria dá para apertar.
+#   tolerancia_ruido = 0,17 → cair 1 caso (17 p.p.) é variação do LLM; cair 2 ou mais é regressão.
+#   Vale para TODA categoria, então "a média sobe mas uma categoria despenca" sempre reprova.
+#
+# Pisos (taxa mínima por categoria e por camada). O enunciado sugere 70–80%; com 6 casos por categoria,
+# 70% equivale a "5 de 6" (0,833) e "4 de 6" é 0,667 (por isso o piso geral é 0,66, não 0,67):
+#   - categorias de maior risco (fraude do vendedor, falsificado, artigo proibido): piso 83% — no máximo
+#     1 erro em 6. Um erro aqui é cliente sem proteção, produto ilegal ou golpe sem resposta.
+#   - demais categorias: piso 66% — no máximo 2 erros em 6. devolucao_ressarcimento e divergente_defeito
+#     têm fronteira ambígua entre si (ex.: "veio o tamanho errado, como funciona a coleta?") e já ficam em 83%
+#     no agente atual; um piso de 83% não deixaria margem alguma contra uma variação legítima.
+#
+# LIMITE CONHECIDO: dataset pequeno = gate com resolução grosseira. Com os 200 chamados anotados, recalibrar:
+# com 30+ casos por categoria dá para apertar a tolerância (±1 caso deixa de ser ±17 p.p.).
 piso:
-  roteamento: 0.5
-  recuperacao: 0.5
-  resposta: 0.5
-tolerancia_ruido: 0.34  # cair até 2 casos de 6 pode ser variação do LLM; cair 3 ou mais é regressão
+  roteamento: 0.66
+  recuperacao: 0.66
+  resposta: 0.66
+piso_categoria:
+  fraude_vendedor: { roteamento: 0.83, recuperacao: 0.83, resposta: 0.83 }
+  falsificado: { roteamento: 0.83, recuperacao: 0.83, resposta: 0.83 }
+  artigo_proibido: { roteamento: 0.83, recuperacao: 0.83, resposta: 0.83 }
+tolerancia_ruido: 0.17
 
 # Juiz de fidelidade (extra opcional, ver promptfooconfig-juiz.yaml). Por padrão só informa; com
 # um modelo juiz maior, defina JUIZ_BLOQUEIA=true para ele valer como critério de bloqueio.
