@@ -3,8 +3,6 @@ Classifique o chamado do cliente em exatamente UMA destas categorias:
 
 - entrega: atraso, rastreamento, pedido que não chegou
 - divergente_defeito: produto diferente do anúncio ou com defeito de funcionamento
-- fraude_vendedor: golpe do VENDEDOR — pagamento fora da plataforma, caixa vazia, rastreio falso,
-  anúncio que some, dúvida se o dinheiro pago está protegido
 - falsificado: o produto CHEGOU e o cliente suspeita que é cópia, réplica ou imitação de uma marca —
   inclui denúncia, perícia e reembolso desse produto falso
 - artigo_proibido: anúncio, venda ou compra de item que a lei ou a plataforma proíbem, ou que exige
