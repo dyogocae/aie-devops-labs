@@ -32,6 +32,15 @@ assert.equal(dados.prompt_versao, "v12");
 assert.equal((await chamar("POST", "/chamado", "não é json")).status, 400);
 assert.equal((await chamar("POST", "/chamado", JSON.stringify({ texto: "  " }))).status, 400);
 assert.equal((await chamar("POST", "/chamado", JSON.stringify({ texto: "x".repeat(2001) }))).status, 413);
+// front: HTML com CSP por nonce (o mesmo nonce no cabeçalho e na página) e formulário que chama /chamado
+r = await chamar("GET", "/ui");
+const html = await r.text();
+const nonce = /'nonce-([^']+)'/.exec(r.headers.get("content-security-policy"))[1];
+assert.equal(r.status, 200);
+assert.match(r.headers.get("content-type"), /text\/html/);
+assert.ok(html.includes("<form") && html.includes('fetch("/chamado"'));
+assert.ok(!html.includes("__NONCE__") && html.includes(`nonce="${nonce}"`));
+
 assert.equal((await chamar("GET", "/nada")).status, 404);
 assert.equal((await chamar("OPTIONS", "/chamado")).status, 204);
 
