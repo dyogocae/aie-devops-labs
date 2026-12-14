@@ -5,7 +5,7 @@
 
 Lê a saída do promptfoo e calcula, POR CATEGORIA de chamado, a taxa de acerto
 de cada camada (roteamento, recuperação, resposta). Reprova se:
-1. alguma categoria fica abaixo do piso (limites.yaml), ou
+1. alguma categoria fica abaixo do piso (limites.yaml: piso geral ou piso_categoria), ou
 2. alguma categoria piora em relação à baseline além da tolerância de ruído —
    MESMO QUE A MÉDIA GERAL MELHORE (o caso fraude_vendedor do enunciado).
 
@@ -42,7 +42,9 @@ def avaliar(taxas: dict, baseline: dict, limites: dict) -> list[str]:
     motivos = []
     for categoria, por_camada in taxas.items():
         for camada, taxa in por_camada.items():
-            piso = limites["piso"][camada]
+            # piso_categoria (opcional em limites.yaml) sobrepõe o piso geral: categorias de maior risco
+            # podem exigir mais, e uma categoria sozinha pode ser rebaixada com justificativa escrita.
+            piso = limites.get("piso_categoria", {}).get(categoria, {}).get(camada, limites["piso"][camada])
             if taxa < piso:
                 motivos.append(f"{categoria}/{camada}: {taxa:.0%} abaixo do piso de {piso:.0%}")
             anterior = baseline.get(categoria, {}).get(camada)
@@ -82,10 +84,10 @@ def main() -> None:
     parser.add_argument("--salvar-baseline", action="store_true")
     args = parser.parse_args()
 
-    limites = yaml.safe_load((PASTA / "limites.yaml").read_text())
+    limites = yaml.safe_load((PASTA / "limites.yaml").read_text(encoding="utf-8"))
     caminho_baseline = PASTA / "baseline.json"
-    baseline = json.loads(caminho_baseline.read_text()) if caminho_baseline.exists() else {}
-    taxas = taxas_por_categoria(json.loads(Path(args.resultado).read_text()))
+    baseline = json.loads(caminho_baseline.read_text(encoding="utf-8")) if caminho_baseline.exists() else {}
+    taxas = taxas_por_categoria(json.loads(Path(args.resultado).read_text(encoding="utf-8")))
     motivos = avaliar(taxas, baseline, limites)
     override = os.environ.get("OVERRIDE_AGENT_GATE", "").strip()
 
@@ -96,7 +98,7 @@ def main() -> None:
             f.write(texto)
 
     if args.salvar_baseline:
-        caminho_baseline.write_text(json.dumps(taxas, indent=2, ensure_ascii=False) + "\n")
+        caminho_baseline.write_text(json.dumps(taxas, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         print(f"Baseline salva em {caminho_baseline}")
     if motivos and not override:
         sys.exit(1)
