@@ -14,6 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with: { fetch-depth: 0 } # as tags dos agents.yaml precisam existir
       - uses: actions/setup-python@v7
         with: { python-version: "3.12" }
       - run: pip install pyyaml==6.0.2
@@ -23,7 +24,20 @@ jobs:
           kubectl kustomize gitops/overlays/producao > /dev/null
       - name: Políticas (versão explícita, sem segredo, réplicas)
         run: python gitops/politicas/verificar.py
-      - name: O que este PR muda em cada ambiente
+      - name: "Agente na Cloudflare (agents.yaml) — estrutura, tags, perfil do gate, segredos, flags"
+        run: python gitops/aplicar.py validar
+      - name: "O que este PR muda em cada ambiente do agente (agents.yaml)"
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch -q origin "${{ github.base_ref }}"
+          for amb in staging prod; do
+            echo "### agents.yaml · $amb" >> "$GITHUB_STEP_SUMMARY"
+            echo '```diff' >> "$GITHUB_STEP_SUMMARY"
+            diff <(git show "origin/${{ github.base_ref }}:gitops/$amb/agents.yaml" 2>/dev/null) \
+                 "gitops/$amb/agents.yaml" >> "$GITHUB_STEP_SUMMARY" || true
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          done
+      - name: "O que este PR muda em cada ambiente (lab Kubernetes)"
         if: github.event_name == 'pull_request'
         run: |
           git fetch -q origin "${{ github.base_ref }}"

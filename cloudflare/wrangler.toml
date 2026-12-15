@@ -1,18 +1,20 @@
 # Agente de atendimento da Quantum Commerce — Cloudflare Workers.
 # Dois ambientes, espelhando gitops/: staging recebe a versão candidata; produção, a promovida.
-# ATENÇÃO: bindings e vars NÃO são herdados entre ambientes no wrangler — por isso se repetem.
+#
+# As VARS (modelo, decodificação, versão de prompt, flags) NÃO ficam aqui: o deploy as injeta com --var a partir de
+# gitops/<ambiente>/agents.yaml (python gitops/aplicar.py preparar <staging|prod>). Para rodar local:
+#   python gitops/aplicar.py preparar staging && cd cloudflare && npx wrangler dev --env staging <vars impressas>
+# ATENÇÃO: bindings NÃO são herdados entre ambientes no wrangler — por isso se repetem.
 name = "agente-quantum"
 main = "src/index.js"
 compatibility_date = "2026-09-01"
 
 [env.staging]
 name = "agente-quantum-stg"
-vars = { AMBIENTE = "staging", MODELO = "@cf/meta/llama-3.1-8b-instruct-fp8-fast", PROMPT_VERSAO = "v12" }
 [env.staging.ai]
 binding = "AI"
 
 [env.production]
 name = "agente-quantum-prod"
-vars = { AMBIENTE = "producao", MODELO = "@cf/meta/llama-3.1-8b-instruct-fp8-fast", PROMPT_VERSAO = "v11" }
 [env.production.ai]
 binding = "AI"

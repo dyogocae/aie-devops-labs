@@ -1,0 +1,26 @@
+# Estado DESEJADO do multiagente em PRODUÇÃO. Mudar este arquivo = mudar produção, via PR revisado.
+# Produção só aceita versões FIXADAS em tags (imutáveis); HEAD é proibido aqui.
+#
+# Promover:  1) staging validado (gate + smoke)  2) git tag prompts-vN <commit>  3) PR trocando o ref abaixo.
+# Rollback:  PR (ou git revert) devolvendo o ref anterior — o pipeline reaplica em minutos.
+ambiente: producao
+modelo: "@cf/meta/llama-3.1-8b-instruct-fp8-fast"
+
+decodificacao:
+  temperature: 0.0
+  top_p: 1.0
+  seed: 42
+
+subagentes:
+  roteador:
+    prompt_ref: prompts-v1
+    max_tokens: 30
+  especialista:
+    prompt_ref: prompts-v1
+    max_tokens: 160
+
+conhecimento:
+  politicas_ref: politicas-2026-12
+
+flags:
+  multiagente_ativado: true

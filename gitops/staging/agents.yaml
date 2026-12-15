@@ -1,0 +1,29 @@
+# Estado DESEJADO do multiagente em STAGING (candidato). Mudar este arquivo = mudar staging, via PR.
+# staging acompanha o commit que está sendo implantado (HEAD); produção fixa tags (gitops/prod/agents.yaml).
+ambiente: staging
+modelo: "@cf/meta/llama-3.1-8b-instruct-fp8-fast"
+
+# Parâmetros de decodificação (valem para os dois sub-agentes). O agent gate valida o perfil
+# temperature 0 / top_p 1 / seed 42; fora dele, o PR de produção é reprovado (ver gitops/aplicar.py).
+decodificacao:
+  temperature: 0.0
+  top_p: 1.0
+  seed: 42
+
+# Versão de prompt de cada sub-agente = ref do Git (HEAD ou tag). O especialista é um template
+# único; a categoria escolhida pelo roteador seleciona a política que ele consulta.
+subagentes:
+  roteador:
+    prompt_ref: HEAD
+    max_tokens: 30
+  especialista:
+    prompt_ref: HEAD
+    max_tokens: 160
+
+# Base de conhecimento (RAG): versão do conjunto de políticas, também um ref do Git.
+conhecimento:
+  politicas_ref: HEAD
+
+# Feature flags do multiagente. false = kill switch: o Worker responde 503 e o chamado vai para um humano.
+flags:
+  multiagente_ativado: true

@@ -1,11 +1,11 @@
 [tool.pytest.ini_options]
-pythonpath = ["classificador", "agente", "mlops"]
+pythonpath = ["classificador", "agente", "mlops", "gitops", "cloudflare"]
 testpaths = ["classificador/tests", "agente/tests"]
 
 [tool.ruff]
 line-length = 110
 target-version = "py312"
-src = ["classificador", "agente", "mlops"]
+src = ["classificador", "agente", "mlops", "gitops", "cloudflare"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "W"]
