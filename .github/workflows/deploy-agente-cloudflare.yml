@@ -76,6 +76,11 @@ jobs:
           URL="${URL:-https://agente-quantum-stg.${{ vars.WORKERS_SUBDOMAIN || 'dyogocae' }}.workers.dev}"
           echo "url=${URL}" >> "$GITHUB_OUTPUT"
 
+      - name: Reconciliação — a versão candidata já está no ar?
+        run: |
+          python gitops/conferir_no_ar.py "${{ steps.url.outputs.url }}" \
+            --prompt "${{ steps.gitops.outputs.prompt_versao }}" --rag "${{ steps.gitops.outputs.rag_indice }}"
+
       - name: Smoke do golden contra staging
         run: python cloudflare/smoke_golden.py "${{ steps.url.outputs.url }}"
 
@@ -121,14 +126,8 @@ jobs:
           ESPERADO_RAG: ${{ steps.gitops.outputs.rag_indice }}
         run: |
           URL="${{ steps.url.outputs.url }}"
-          curl -fsS --retry 5 --retry-delay 3 -A "quantum-deploy/1.0" "${URL}/" | tee saude.json
-          python - <<'PY'
-          import json, os
-          d = json.load(open("saude.json"))
-          assert d["prompt_versao"] == os.environ["ESPERADO_PROMPT"], f"prompt no ar: {d['prompt_versao']}"
-          assert d["rag_indice"] == os.environ["ESPERADO_RAG"], f"índice no ar: {d['rag_indice']}"
-          print("✓ no ar == declarado:", d["prompt_versao"], d["rag_indice"], d["modelo"], d["flags"])
-          PY
+          # repete até a nova versão propagar (a 1ª leitura logo após o deploy pode ainda ser a antiga)
+          python gitops/conferir_no_ar.py "${URL}" --prompt "${ESPERADO_PROMPT}" --rag "${ESPERADO_RAG}"
           curl -fsS -A "quantum-deploy/1.0" -X POST "${URL}/chamado" -H 'content-type: application/json' \
             -d '{"texto":"Meu pedido está atrasado há 6 dias úteis"}' | tee chamado.json
           python -c "import json; d=json.load(open('chamado.json')); assert d['categoria']=='entrega', d"
