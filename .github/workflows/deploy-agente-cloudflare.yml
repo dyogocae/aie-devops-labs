@@ -1,15 +1,26 @@
-# Deploy do agente na Cloudflare Workers: gate → staging → smoke do golden → produção.
+# Deploy do agente na Cloudflare Workers, dirigido pelo GitOps (gitops/<ambiente>/agents.yaml):
+#   gate → staging (versão candidata) + smoke do golden → produção (versão fixada em tag).
+# O pipeline não tem valores próprios: modelo, decodificação, versões de prompt/política e flags vêm do Git.
 #
-# Secrets do repositório: CLOUDFLARE_API_TOKEN (editar Workers), CLOUDFLARE_ACCOUNT_ID, CF_AI_TOKEN (gate).
-# Variável opcional WORKERS_SUBDOMAIN (padrão: dyogocae) — só usada se a action não devolver a URL.
-# Para aprovação manual antes de produção: Settings → Environments → production → Required reviewers.
+# Secrets: CLOUDFLARE_API_TOKEN (editar Workers), CLOUDFLARE_ACCOUNT_ID, CF_AI_TOKEN (gate).
+# Variável opcional WORKERS_SUBDOMAIN (padrão: dyogocae), usada se a action não devolver a URL.
+# Aprovação manual antes de produção: Settings → Environments → production → Required reviewers.
 name: "Deploy do agente · Cloudflare Workers"
 
 on:
   push:
     branches: [main]
-    paths: ["agente/**", "cloudflare/**", ".github/workflows/deploy-agente-cloudflare.yml"]
+    paths:
+      - "agente/**"
+      - "cloudflare/**"
+      - "gitops/**"
+      - ".github/workflows/deploy-agente-cloudflare.yml"
   workflow_dispatch:
+    inputs:
+      pular_staging:
+        description: "Emergência (ex.: rollback): reaplica só a produção, sem passar por staging"
+        type: boolean
+        default: false
 
 concurrency: agente-cloudflare
 
@@ -24,24 +35,30 @@ jobs:
   staging:
     name: "Staging + smoke do golden"
     needs: gate
+    if: ${{ !inputs.pular_staging }}
     runs-on: ubuntu-latest
     environment:
       name: staging
       url: ${{ steps.url.outputs.url }}
     steps:
       - uses: actions/checkout@v7
+        with: { fetch-depth: 0 } # histórico e tags: os refs do gitops/ são tags do Git
       - uses: actions/setup-python@v7
         with: { python-version: "3.12" }
       - uses: actions/setup-node@v7
         with: { node-version: "22" }
       - run: pip install pyyaml==6.0.2
 
-      - name: Bundle (mesmos prompts e políticas que o gate aprovou) e paridade com o Python
+      - name: Testes do Worker (paridade com o agente Python, rotas, flag)
         run: |
           python cloudflare/build_bundle.py
           python cloudflare/test/gerar_esperado.py cloudflare/test/esperado.json
           node cloudflare/test/paridade.mjs cloudflare/test/esperado.json
           node cloudflare/test/worker.test.mjs
+
+      - name: GitOps — validar gitops/staging/agents.yaml e preparar o bundle
+        id: gitops
+        run: python gitops/aplicar.py preparar staging
 
       - name: Deploy em staging
         id: deploy
@@ -50,7 +67,7 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: cloudflare
-          command: deploy --env staging
+          command: deploy --env staging ${{ steps.gitops.outputs.vars }}
 
       - name: URL de staging
         id: url
@@ -60,24 +77,27 @@ jobs:
           echo "url=${URL}" >> "$GITHUB_OUTPUT"
 
       - name: Smoke do golden contra staging
-        env:
-          OVERRIDE_AGENT_GATE: ""
         run: python cloudflare/smoke_golden.py "${{ steps.url.outputs.url }}"
 
   producao:
-    name: "Produção"
-    needs: staging
+    name: "Produção (versão fixada em gitops/prod)"
+    needs: [gate, staging]
+    # staging "skipped" só acontece no disparo manual de emergência (pular_staging)
+    if: ${{ !cancelled() && needs.gate.result == 'success' && contains(fromJSON('["success","skipped"]'), needs.staging.result) }}
     runs-on: ubuntu-latest
     environment:
       name: production
       url: ${{ steps.url.outputs.url }}
     steps:
       - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
       - uses: actions/setup-python@v7
         with: { python-version: "3.12" }
+      - run: pip install pyyaml==6.0.2
 
-      - name: Bundle do mesmo commit
-        run: python cloudflare/build_bundle.py
+      - name: GitOps — validar gitops/prod/agents.yaml e preparar o bundle nas tags declaradas
+        id: gitops
+        run: python gitops/aplicar.py preparar prod
 
       - name: Deploy em produção
         id: deploy
@@ -86,7 +106,7 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: cloudflare
-          command: deploy --env production
+          command: deploy --env production ${{ steps.gitops.outputs.vars }}
 
       - name: URL de produção
         id: url
@@ -95,15 +115,26 @@ jobs:
           URL="${URL:-https://agente-quantum-prod.${{ vars.WORKERS_SUBDOMAIN || 'dyogocae' }}.workers.dev}"
           echo "url=${URL}" >> "$GITHUB_OUTPUT"
 
-      - name: Verificação pós-deploy
+      - name: Reconciliação — o que está no ar é o que o Git declara?
+        env:
+          ESPERADO_PROMPT: ${{ steps.gitops.outputs.prompt_versao }}
+          ESPERADO_RAG: ${{ steps.gitops.outputs.rag_indice }}
         run: |
           URL="${{ steps.url.outputs.url }}"
           curl -fsS --retry 5 --retry-delay 3 -A "quantum-deploy/1.0" "${URL}/" | tee saude.json
+          python - <<'PY'
+          import json, os
+          d = json.load(open("saude.json"))
+          assert d["prompt_versao"] == os.environ["ESPERADO_PROMPT"], f"prompt no ar: {d['prompt_versao']}"
+          assert d["rag_indice"] == os.environ["ESPERADO_RAG"], f"índice no ar: {d['rag_indice']}"
+          print("✓ no ar == declarado:", d["prompt_versao"], d["rag_indice"], d["modelo"], d["flags"])
+          PY
           curl -fsS -A "quantum-deploy/1.0" -X POST "${URL}/chamado" -H 'content-type: application/json' \
             -d '{"texto":"Meu pedido está atrasado há 6 dias úteis"}' | tee chamado.json
           python -c "import json; d=json.load(open('chamado.json')); assert d['categoria']=='entrega', d"
           {
             echo "## Produção no ar"
             echo "- URL: ${URL}"
+            echo "- Prompt: \`${ESPERADO_PROMPT}\` · Políticas: \`${ESPERADO_RAG}\`"
             echo "- Commit: \`${GITHUB_SHA::7}\`"
           } >> "$GITHUB_STEP_SUMMARY"

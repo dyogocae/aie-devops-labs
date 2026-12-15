@@ -2,8 +2,8 @@
 # modelo, código) chega à produção sem passar pelo golden dataset.
 #
 # Provedor do LLM (Settings → Secrets and variables → Actions → Variables):
-#   secret CF_AI_TOKEN       → Cloudflare Workers AI, o MESMO modelo da produção (MODELO de
-#                              cloudflare/wrangler.toml, env production). Exige também o secret
+#   secret CF_AI_TOKEN       → Cloudflare Workers AI, o MESMO modelo declarado em
+#                              gitops/staging/agents.yaml (o candidato). Exige também o secret
 #                              CLOUDFLARE_ACCOUNT_ID. Em PR de fork os secrets vêm vazios e cai no Ollama.
 #   sem nada configurado     → Ollama no próprio runner (100% gratuito, ~5–10 min)
 #   LLM_PROVEDOR=bedrock     → AWS Academy (secrets AWS_* da sessão do Learner Lab)
@@ -15,7 +15,6 @@ name: "Aula 6 · Agent gate"
 
 on:
   pull_request:
-    paths: ["agente/**", "cloudflare/**", ".github/workflows/agent-gate.yml"]
     types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
     inputs:
@@ -67,7 +66,7 @@ jobs:
       - name: Provedor do gate — Workers AI
         if: ${{ !vars.LLM_BASE_URL && env.CF_AI_TOKEN != '' }}
         run: |
-          MODELO="${LLM_MODELO:-$(python -c "import tomllib; print(tomllib.load(open('cloudflare/wrangler.toml','rb'))['env']['production']['vars']['MODELO'])")}"
+          MODELO="${LLM_MODELO:-$(python -c "import yaml; print(yaml.safe_load(open('gitops/staging/agents.yaml', encoding='utf-8'))['modelo'])")}"
           echo "LLM_BASE_URL=https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT_ID}/ai/v1" >> "$GITHUB_ENV"
           echo "LLM_MODELO=${MODELO}" >> "$GITHUB_ENV"
           echo "LLM_API_KEY=${CF_AI_TOKEN}" >> "$GITHUB_ENV"

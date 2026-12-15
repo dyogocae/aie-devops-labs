@@ -61,7 +61,7 @@ export function criarAgente(bundle) {
   // llm(prompt, maxTokens) -> Promise<string>
   async function atender(chamado, llm, meta = {}) {
     const promptRoteador = preencher(bundle.prompts.roteador, { chamado });
-    const categoria = extrairCategoria(await llm(promptRoteador, 30));
+    const categoria = extrairCategoria(await llm(promptRoteador, meta.maxTokensRoteador ?? 30));
     const trecho = recuperar(chamado, categoria);
     const promptEspecialista = preencher(bundle.prompts.especialista, {
       categoria,
@@ -69,7 +69,7 @@ export function criarAgente(bundle) {
       contexto: trecho.texto,
       chamado,
     });
-    const resposta = await llm(promptEspecialista, 160);
+    const resposta = await llm(promptEspecialista, meta.maxTokensEspecialista ?? 160);
     return {
       categoria,
       documento: trecho.documento,
